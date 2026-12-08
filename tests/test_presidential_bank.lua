@@ -41,6 +41,10 @@ local function assertEq(actual, expected, label)
   end
 end
 
+local function assertTrue(value, label)
+  assertEq(value == true, true, label)
+end
+
 local function assertNear(actual, expected, eps, label)
   eps = eps or 0.001
   if math.abs((actual or 0) - expected) < eps then
@@ -162,6 +166,7 @@ do
   assertEq(#accounts, 1, "parseAccounts.count")
   assertEq(accounts[1].accountNumber, nickname .. " " .. maskSuffix, "parseAccounts.accountNumber.maskedOnly")
   assertEq(accounts[1]._internalId, "D0", "parseAccounts.internalId")
+  assertEq(accounts[1].attributes[1], "statements", "parseAccounts.statementsAttribute")
 
   local maskedAccounts = parseAccounts({
     {
@@ -238,6 +243,34 @@ do
   assertEq(parseDate("2026-02-31"), nil, "parseDate.rejectsInvalidCalendarDay")
 end
 
+-- SCDI-Statement parser contracts
+do
+  local form = parseScdiStatementForm([[
+    <form action="/scdi/Statement/statement" method="post">
+      <input name="AccountNumber" value="55008429">
+      <input name="__RequestVerificationToken" value="token-1">
+    </form>
+  ]])
+  assertEq(form.action, "/scdi/Statement/statement", "scdiForm.action")
+  assertEq(form.accountNumber, "55008429", "scdiForm.accountNumber")
+  assertEq(form.requestVerificationToken, "token-1", "scdiForm.token")
+
+  assertEq(
+    buildScdiStatementPostData("55008429", 8, 2026, "token-1"),
+    "AccountNumber=55008429&drMonth=8&drYear=2026&__RequestVerificationToken=token-1",
+    "scdiPostData")
+
+  local statements = parseScdiStatementResults([[
+    <a href="/scdi/Statement/download?id=abc">August 2026 Statement</a>
+  ]], "https://secure2.presidential.com/scdi/Statement/statement")
+  assertEq(#statements, 1, "scdiResults.count")
+  assertEq(statements[1].name, "August 2026 Statement", "scdiResults.name")
+  assertEq(statements[1].periodEnd, "2026-08-31", "scdiResults.periodEnd")
+  assertEq(statements[1].formats, "PDF", "scdiResults.format")
+  assertTrue(isPdfResponse("%PDF-1.7", "application/pdf"), "pdfResponse.valid")
+  assertTrue(not isPdfResponse("<html>", "text/html"), "pdfResponse.html")
+end
+
 -- extractCookieValue
 do
   local c = "SESSION_TOKEN=AAA; rftoken=BBB; other=CCC"
@@ -267,6 +300,13 @@ do
   mergeSessionCookie("rftoken", "RF-NEW")
   h = withCookieHeader({})
   assertEq(extractCookieValue(h["Cookie"], "rftoken"), "RF-NEW", "mergeSessionCookie.update")
+
+  mergeSessionCookie("rftoken", "token%2Fwith%25percent")
+  h = withCookieHeader({})
+  assertEq(
+    extractCookieValue(h["Cookie"], "rftoken"),
+    "token%2Fwith%25percent",
+    "mergeSessionCookie.preservesPercentCaptures")
 
   mergeSessionCookie("MAF_IB_testdevice", "trust-token")
   assertEq(hasPrivateDeviceCookie(), true, "hasPrivateDeviceCookie.mafIb")
@@ -606,6 +646,8 @@ do
     "mfaFlow.fractionalSelection.rejected")
   assertEq(#recorded, recordedBeforeFraction, "mfaFlow.fractionalSelection.noRequest")
   EndSession()
+  Connection = originalConnection
+  resetStaleSessionForFreshLogin({}, "post-mfa-test")
 
   -- E-Mail-Abfrage nach MFA: activateOlbSession bricht mit klarer Meldung ab.
   local originalUpdate = performLoginUpdate
@@ -1104,6 +1146,7 @@ assertEq(
 
 -- Verzweigung nach external-login (Browser-Ablauf aus den HAR-Dateien).
 do
+  resetStaleSessionForFreshLogin({}, "branch-test")
   local branchJsonValues = {
     EXT_REDIRECT = { targetView = "redirect", targetData = "/app/postLogin" },
     EXT_RESTORE = { targetView = "restore_mfa_redirect" },
@@ -1175,6 +1218,139 @@ do
   finalizeLogin = originalFinalize
   postLoginRedirect = originalRedirect
   getMfaConfig = originalMfaConfig
+end
+
+-- SCDI HTTP workflow
+do
+  local recorded = {}
+  local queue = {}
+  local statementForm = [[
+    <html><form action="/scdi/Statement/statement" method="post">
+      <input name="AccountNumber" value="55008429">
+      <input name="__RequestVerificationToken" value="token-1">
+    </form></html>
+  ]]
+  local statementResult = [[
+    <a href="/scdi/Statement/download?id=abc">August 2026 Statement</a>
+  ]]
+  local ssoStartForm = [[
+    <html><form action="https://www.presidentialpcbanking.com/fmis/live/sso/tpv/samltpv.action?previousflow=usp">
+      <input name="opentoken" value="open-token">
+    </form></html>
+  ]]
+  local ssoIdpForm = [[
+    <html><form NAME="tpvform" METHOD="POST"
+      ACTION="https://fmi-pfd-1.prd.ext.dracobank.com/idp/startSSO.ping">
+      <input TYPE="hidden" NAME="opentoken" VALUE="idp-token">
+    </form></html>
+  ]]
+  local ssoAssertionForm = [[
+    <html><form method="post"
+      action="https://secure2.presidential.com/scdi/SAML/AssertionConsumerService">
+      <input type="hidden" name="SAMLResponse" value="saml-response">
+    </form></html>
+  ]]
+  Connection = function()
+    return {
+      request = function(_, method, url, body, contentType, headers)
+        table.insert(recorded, {
+          method = method,
+          url = url,
+          body = body,
+          contentType = contentType,
+          headers = headers
+        })
+        return table.remove(queue, 1)
+      end,
+      getCookies = function()
+        return ""
+      end
+    }
+  end
+
+  resetStaleSessionForFreshLogin({}, "statement-test")
+  mergeSessionCookie("SESSION_TOKEN", "statement-session")
+  queue = {
+    ssoStartForm, ssoIdpForm, ssoAssertionForm,
+    "<html>SCDI session established</html>", statementForm
+  }
+  for _ = 1, 12 do
+    table.insert(queue, statementResult)
+  end
+
+  local available = GetAvailableStatements(nil, os.time({
+    year = 2026,
+    month = 8,
+    day = 1
+  }))
+  assertEq(#available, 1, "scdiWorkflow.available.count")
+  assertEq(recorded[5].method, "GET", "scdiWorkflow.form.method")
+  assertEq(recorded[5].url, "https://secure2.presidential.com/scdi/Statement/",
+    "scdiWorkflow.form.url")
+  assertEq(recorded[6].method, "POST", "scdiWorkflow.statement.method")
+  assertEq(recorded[6].contentType, "application/x-www-form-urlencoded",
+    "scdiWorkflow.statement.contentType")
+  assertEq(
+    recorded[6].body,
+    "AccountNumber=55008429&drMonth=8&drYear=2026&__RequestVerificationToken=token-1",
+    "scdiWorkflow.statement.body")
+
+  queue = {"%PDF-1.7 statement"}
+  assertEq(
+    GetStatement(nil, available[1].id),
+    "%PDF-1.7 statement",
+    "scdiWorkflow.download.pdf")
+
+  queue = {"<html>login</html>"}
+  local htmlResult = GetStatement(nil, available[1].id)
+  assertTrue(
+    type(htmlResult) == "string"
+      and htmlResult:find("kein PDF", 1, true) ~= nil,
+    "scdiWorkflow.download.rejectsHtml")
+
+  assertTrue(hasValidSession() and true, "scdiWorkflow.session.beforeEndSession")
+  EndSession()
+  assertTrue(hasValidSession() and true, "scdiWorkflow.session.afterEndSession")
+
+  resetStaleSessionForFreshLogin({}, "statement-pdf-test")
+  mergeSessionCookie("SESSION_TOKEN", "statement-session-pdf")
+  queue = {
+    ssoStartForm, ssoIdpForm, ssoAssertionForm,
+    "<html>SCDI session established</html>", statementForm, "%PDF-direct"
+  }
+  local pdfAvailable = GetAvailableStatements(nil, os.time({
+    year = 2026,
+    month = 11,
+    day = 1
+  }))
+  assertEq(#pdfAvailable, 1, "scdiWorkflow.pdfResponse.count")
+  assertEq(pdfAvailable[1].id, "scdi:2026-11", "scdiWorkflow.pdfResponse.identifier")
+  assertEq(
+    GetStatement(nil, pdfAvailable[1].id),
+    "%PDF-direct",
+    "scdiWorkflow.pdfResponse.cached")
+
+  resetStaleSessionForFreshLogin({}, "statement-fetch-test")
+  mergeSessionCookie("SESSION_TOKEN", "statement-session-fetch")
+  local knownForFetch = {}
+  for year = 2008, 2026 do
+    for month = 1, 12 do
+      if not (year == 2026 and month == 8) then
+        table.insert(knownForFetch, string.format("scdi:%04d-%02d", year, month))
+      end
+    end
+  end
+  queue = {
+    ssoStartForm, ssoIdpForm, ssoAssertionForm,
+    "<html>SCDI session established</html>", statementForm, statementResult,
+    "%PDF-1.7 fetched"
+  }
+  local fetched = FetchStatements({{accountNumber = "55008429"}}, knownForFetch)
+  assertEq(#fetched.statements, 1, "scdiWorkflow.fetchStatements.count")
+  assertEq(fetched.statements[1].pdf, "%PDF-1.7 fetched",
+    "scdiWorkflow.fetchStatements.pdf")
+  assertEq(fetched.statements[1].identifier, available[1].id,
+    "scdiWorkflow.fetchStatements.identifier")
 end
 
 print("ALL PRESIDENTIAL BANK UNIT TESTS PASSED")

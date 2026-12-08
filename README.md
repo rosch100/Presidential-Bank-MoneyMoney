@@ -31,6 +31,13 @@ eingeben. Optional Cookie-Import (`COOKIE:…`) —
 Nach dem Einrichten den Zugang aktualisieren. Wurde das Gerät einmal freigeschaltet,
 ist beim nächsten Start oft kein neuer Code nötig.
 
+## Kontoauszüge
+
+Die Extension stellt Kontoauszüge über die Kontoauszugsfunktion von MoneyMoney
+bereit. Dafür wird die Presidential-Bank-Statement-Seite nach der Anmeldung
+über eine geschützte SAML-Verbindung geöffnet. Die Auszüge werden als PDF
+angeboten; der Abruf berücksichtigt den im Konto gespeicherten Zeitraum.
+
 ## Fehler & Ideen
 
 Issues bitte über GitHub melden:
