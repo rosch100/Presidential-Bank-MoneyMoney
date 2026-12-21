@@ -27,7 +27,7 @@ Entwicklungs-Plugins ohne gültige Signatur: MoneyMoney-**Beta**, Signaturprüfu
 
 Benutzername und Passwort des Online-Bankings; bei Nachfrage den MFA-Code
 eingeben. Optional Cookie-Import (`COOKIE:…`) —
-[Hub — Cookie-Import](https://github.com/rosch100/moneymoney-extensions#cookie-import-beta-extensions).
+[Hub — Cookie-Import](https://github.com/rosch100/moneymoney-extensions#cookie-import).
 
 ## Nutzung
 
