@@ -8,7 +8,11 @@ Gemeinsame Infos: https://github.com/rosch100/moneymoney-extensions
 
 ## Installation
 
-Datei (inkl. MoneyMoney Signatur, wie auf moneymoney-app.com):
+Website-Download (signiert, Version **1.10**):
+[moneymoney.app/extensions](https://moneymoney.app/extensions/)
+
+Aus diesem Repository (unsigniert, Version **1.10**, neuerer Code mit Kontoauszügen,
+Signatur ausstehend):
 [Presidential Bank.lua](https://raw.githubusercontent.com/rosch100/Presidential-Bank-MoneyMoney/main/Presidential%20Bank.lua)
 
 Datei nach
