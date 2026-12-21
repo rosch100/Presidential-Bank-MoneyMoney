@@ -2,7 +2,7 @@
 
 Konten und Umsätze der Presidential Bank in MoneyMoney.
 
-Version: **1.10**
+Version: **1.11**
 Repository: https://github.com/rosch100/Presidential-Bank-MoneyMoney
 Gemeinsame Infos: https://github.com/rosch100/moneymoney-extensions
 
@@ -11,8 +11,7 @@ Gemeinsame Infos: https://github.com/rosch100/moneymoney-extensions
 Website-Download (signiert, Version **1.10**):
 [moneymoney.app/extensions](https://moneymoney.app/extensions/)
 
-Aus diesem Repository (unsigniert, Version **1.10**, neuerer Code mit Kontoauszügen,
-Signatur ausstehend):
+Aus diesem Repository (unsigniert, Version **1.11**, Kontoauszüge, Signatur ausstehend):
 [Presidential Bank.lua](https://raw.githubusercontent.com/rosch100/Presidential-Bank-MoneyMoney/main/Presidential%20Bank.lua)
 
 Datei nach
