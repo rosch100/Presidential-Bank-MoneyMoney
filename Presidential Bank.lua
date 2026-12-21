@@ -7,7 +7,7 @@
 --
 
 WebBanking{
-  version     = 1.10,
+  version     = 1.11,
   url         = "https://www.presidentialpcbanking.com",
   services    = {"Presidential Bank"},
   description = "Presidential Bank - MFA and Cookie Import"
